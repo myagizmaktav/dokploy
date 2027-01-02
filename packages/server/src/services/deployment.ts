@@ -26,7 +26,7 @@ import {
 import { trackDeploymentResult } from "@dokploy/server/utils/tracking/posthog";
 import { TRPCError } from "@trpc/server";
 import { format } from "date-fns";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, max, or, sql } from "drizzle-orm";
 import { quote } from "shell-quote";
 import type { z } from "zod";
 import {
@@ -61,7 +61,7 @@ export async function resolveServicePath(
 				return { href: null, label: "Application" };
 			}
 			return {
-				href: `/project/${app.environment.project.projectId}?environmentId=${app.environment.environmentId}&service=${app.applicationId}`,
+				href: `/project/${app.environment.project.projectId}?environmentId=${app.environment.environmentId}&service=${app.applicationId}&tab=deployments`,
 				label: "Application",
 			};
 		}
@@ -71,7 +71,7 @@ export async function resolveServicePath(
 				return { href: null, label: "Compose" };
 			}
 			return {
-				href: `/project/${comp.environment.project.projectId}?environmentId=${comp.environment.environmentId}&service=${comp.composeId}`,
+				href: `/project/${comp.environment.project.projectId}?environmentId=${comp.environment.environmentId}&service=${comp.composeId}&tab=deployments`,
 				label: "Compose",
 			};
 		}
@@ -658,27 +658,6 @@ export const removeDeploymentsByApplicationId = async (
 		.returning();
 };
 
-const getDeploymentsByType = async (
-	id: string,
-	type:
-		| "application"
-		| "compose"
-		| "server"
-		| "schedule"
-		| "previewDeployment"
-		| "backup"
-		| "volumeBackup",
-) => {
-	const deploymentList = await db.query.deployments.findMany({
-		where: eq(deployments[`${type}Id`], id),
-		orderBy: desc(deployments.createdAt),
-		with: {
-			rollback: { columns: { fullContext: false } },
-		},
-	});
-	return deploymentList;
-};
-
 export const removeDeployments = async (application: Application) => {
 	const { appName, applicationId } = application;
 	const { LOGS_PATH } = paths(!!application.serverId);
@@ -703,9 +682,18 @@ const removeLastTenDeployments = async (
 		| "volumeBackup",
 	serverId?: string | null,
 ) => {
-	const deploymentList = await getDeploymentsByType(id, type);
-	if (deploymentList.length > 10) {
-		const deploymentsToDelete = deploymentList.slice(10);
+	const deploymentsToDelete = await db.query.deployments.findMany({
+		columns: {
+			deploymentId: true,
+			logPath: true,
+			rollbackId: true,
+			errorMessage: true,
+		},
+		where: eq(deployments[`${type}Id`], id),
+		orderBy: desc(deployments.createdAt),
+		offset: 10,
+	});
+	if (deploymentsToDelete.length > 0) {
 		if (serverId) {
 			let command = "";
 			for (const oldDeployment of deploymentsToDelete) {
@@ -920,6 +908,7 @@ async function getComposeIdsInOrg(
 export const findAllDeploymentsCentralized = async (
 	orgId: string,
 	accessedServices: string[] | null,
+	limit?: number,
 ) => {
 	if (accessedServices !== null && accessedServices.length === 0) {
 		return [];
@@ -948,8 +937,38 @@ export const findAllDeploymentsCentralized = async (
 	return db.query.deployments.findMany({
 		where: whereClause,
 		orderBy: desc(deployments.createdAt),
+		limit,
 		with: centralizedDeploymentsWith,
 	});
+};
+
+export const findLastDeploymentsByEnvironment = async (
+	orgId: string,
+	environmentId: string,
+	accessedServices: string[] | null,
+) => {
+	const serviceId = sql<string>`coalesce(${deployments.applicationId}, ${deployments.composeId})`;
+	return db
+		.select({ serviceId, createdAt: max(deployments.createdAt) })
+		.from(deployments)
+		.leftJoin(
+			applications,
+			eq(deployments.applicationId, applications.applicationId),
+		)
+		.leftJoin(compose, eq(deployments.composeId, compose.composeId))
+		.innerJoin(
+			environments,
+			sql`${environments.environmentId} = coalesce(${applications.environmentId}, ${compose.environmentId})`,
+		)
+		.innerJoin(projects, eq(environments.projectId, projects.projectId))
+		.where(
+			and(
+				eq(environments.environmentId, environmentId),
+				eq(projects.organizationId, orgId),
+				accessedServices ? inArray(serviceId, accessedServices) : undefined,
+			),
+		)
+		.groupBy(serviceId);
 };
 
 export const updateDeployment = async (
@@ -965,6 +984,23 @@ export const updateDeployment = async (
 		.returning();
 
 	return application;
+};
+
+export const finishRunningDeployment = async (
+	id: string,
+	type: "application" | "compose",
+) => {
+	const running = await db.query.deployments.findFirst({
+		columns: { deploymentId: true },
+		where: and(
+			eq(deployments[`${type}Id`], id),
+			eq(deployments.status, "running"),
+		),
+		orderBy: desc(deployments.createdAt),
+	});
+	if (running) {
+		await updateDeploymentStatus(running.deploymentId, "done");
+	}
 };
 
 export const updateDeploymentStatus = async (

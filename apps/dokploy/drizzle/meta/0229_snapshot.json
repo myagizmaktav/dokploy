@@ -1,5 +1,5 @@
 {
-  "id": "8d098c3e-f99c-4f39-b21b-47c36ecda730",
+  "id": "0c0cf070-7df8-4c09-b229-4b4d57c0faca",
   "prevId": "49115742-cd45-41bc-9374-f0abb49ce390",
   "version": "7",
   "dialect": "postgresql",
@@ -3987,13 +3987,6 @@
           "primaryKey": false,
           "notNull": false,
           "default": "ARRAY[]::text[]"
-        },
-        "accessRules": {
-          "name": "accessRules",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "forwardAuthEnabled": {
           "name": "forwardAuthEnabled",
@@ -8262,6 +8255,12 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "icon": {
+          "name": "icon",
           "type": "text",
           "primaryKey": false,
           "notNull": false

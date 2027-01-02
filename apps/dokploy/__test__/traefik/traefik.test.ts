@@ -29,7 +29,6 @@ const baseApp: ApplicationNested = {
 	args: [],
 	rollbackRegistryId: "",
 	rollbackRegistry: null,
-	deployments: [],
 	cleanCache: false,
 	applicationStatus: "done",
 	endpointSpecSwarm: null,
@@ -74,6 +73,7 @@ const baseApp: ApplicationNested = {
 		description: "",
 		projectId: "",
 		project: {
+			icon: null,
 			env: "",
 			organizationId: "",
 			assignedTo: null,

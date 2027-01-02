@@ -1,139 +1,104 @@
 import { Link } from "@tanstack/react-router";
-import { PlusIcon } from "lucide-react";
-import { HandleServers } from "~/components/dashboard/settings/servers/handle-servers";
-import { cn } from "~/lib/utils";
-import { api } from "~/utils/api";
+import { formatPercent } from "~/components/dashboard/monitoring/server/metric-chart";
+import { type InfraServer, LOCAL_SERVER } from "./sections";
 import {
-	type InfraSection,
-	type InfraServer,
-	LOCAL_SERVER,
-	SECTION_PATHS,
-} from "./sections";
+	ConnectionStatus,
+	UsageBar,
+	useServerSummary,
+	useServerUsage,
+} from "./server-card";
+
+const TH = "px-4 py-2.5 text-left font-normal";
+const TD = "px-4 py-3";
 
 interface Props {
 	servers: InfraServer[];
-	selectedId?: string;
-	section?: InfraSection;
+	showLocal: boolean;
 }
 
-export const ServerList = ({ servers, selectedId, section }: Props) => {
-	const { data: isCloud } = api.settings.isCloud.useQuery();
-	const { data: permissions } = api.user.getPermissions.useQuery();
-	const { data: webServer } = api.settings.getWebServerSettings.useQuery(
-		undefined,
-		{ enabled: isCloud === false },
-	);
+export const ServerList = ({ servers, showLocal }: Props) => (
+	<div className="app-sheet overflow-hidden">
+		<table className="w-full table-fixed text-sm">
+			<thead>
+				<tr className="app-label border-b border-border">
+					<th className={TH}>Server</th>
+					<th className={`${TH} w-36`}>Status</th>
+					<th className={`${TH} w-24 max-lg:hidden`}>Type</th>
+					<th className={`${TH} w-32 max-md:hidden`}>CPU</th>
+					<th className={`${TH} w-32 max-md:hidden`}>Memory</th>
+					<th className={`${TH} w-32 max-md:hidden`}>Disk</th>
+				</tr>
+			</thead>
+			<tbody className="divide-y divide-border">
+				{showLocal && <ServerRow />}
+				{servers.map((server) => (
+					<ServerRow key={server.serverId} server={server} />
+				))}
+			</tbody>
+		</table>
+	</div>
+);
 
-	const items = [
-		...(isCloud
-			? []
-			: [
-					{
-						serverId: undefined,
-						name: "Dokploy Server",
-						ipAddress: webServer?.serverIp ?? "",
-						role: "Local",
-					},
-				]),
-		...servers.map((server) => ({
-			...server,
-			role: server.serverType === "build" ? "Build" : "Remote",
-		})),
-	];
+const ServerRow = ({ server }: { server?: InfraServer }) => {
+	const serverId = server?.serverId;
+	const { name, ipAddress, role, canSeeMetrics } = useServerSummary(server);
+	const { usage, note } = useServerUsage(serverId, canSeeMetrics);
+	const emptyNote = canSeeMetrics
+		? note
+		: server?.serverType === "build"
+			? "Only runs builds"
+			: "";
 
 	return (
-		<div className="max-w-full flex-[1_1_260px] border-r border-border max-[900px]:border-r-0 max-[900px]:border-b">
-			<nav
-				aria-label="Servers"
-				className="flex flex-col gap-2.5 px-4 pt-7 pb-10 min-[901px]:sticky min-[901px]:top-[57px] min-[901px]:max-h-[calc(100vh-57px)] min-[901px]:overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#262626_transparent]"
-			>
-				<div className="flex items-center gap-2 px-1 pb-1.5">
-					<span className="app-label">Servers · {items.length}</span>
-					<span className="flex-1" />
-					{permissions?.server.create && (
-						<HandleServers>
-							<button
-								type="button"
-								aria-label="Add server"
-								className="flex size-[30px] items-center justify-center border border-input transition-colors hover:border-muted-foreground/40 hover:bg-accent rounded-md"
-							>
-								<PlusIcon className="size-3.5" />
-							</button>
-						</HandleServers>
+		<tr className="relative transition-colors hover:bg-muted has-[a:focus-visible]:bg-muted">
+			<td className={TD}>
+				<div className="flex min-w-0 flex-col gap-0.5">
+					<Link
+						to="/infrastructure/$serverId"
+						params={{ serverId: serverId ?? LOCAL_SERVER }}
+						resetScroll={false}
+						className="truncate font-semibold outline-none after:absolute after:inset-0"
+					>
+						{name}
+					</Link>
+					{ipAddress && (
+						<span className="truncate text-xs text-muted-foreground">
+							{ipAddress}
+						</span>
 					)}
 				</div>
-				{items.map((item) => {
-					const selected = item.serverId === selectedId;
-					return (
-						<Link
-							key={item.serverId ?? LOCAL_SERVER}
-							// A section the target server lacks redirects to its first one.
-							to={
-								section ? SECTION_PATHS[section] : "/infrastructure/$serverId"
-							}
-							params={{ serverId: item.serverId ?? LOCAL_SERVER }}
-							aria-current={selected ? "page" : undefined}
-							className={cn(
-								"flex w-full flex-col gap-2.5 border border-border bg-card p-3.5 transition-colors hover:bg-muted rounded-lg",
-								selected && "border-foreground bg-accent hover:bg-accent",
-							)}
-						>
-							<span className="flex w-full items-center gap-2">
-								<ConnectionDot serverId={item.serverId} />
-								<span className="truncate text-sm font-semibold">
-									{item.name}
-								</span>
-								<span className="flex-1" />
-								<span className="font-sans text-[10px] uppercase tracking-[0.06em] text-muted-foreground">
-									{item.role}
-								</span>
+			</td>
+			<td className={TD}>
+				<div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+					<ConnectionStatus serverId={serverId} />
+				</div>
+			</td>
+			<td className={`${TD} text-xs text-muted-foreground max-lg:hidden`}>
+				{role}
+			</td>
+			{emptyNote !== undefined ? (
+				<td
+					colSpan={3}
+					className={`${TD} text-xs text-muted-foreground/75 max-md:hidden`}
+				>
+					{emptyNote}
+				</td>
+			) : (
+				usage.map((item) => (
+					<td
+						key={item.label}
+						title={item.detail}
+						className={`${TD} max-md:hidden`}
+					>
+						<div className="flex flex-col gap-1.5">
+							<span className="text-xs font-semibold tabular-nums">
+								{item.percent === undefined ? "–" : formatPercent(item.percent)}
 							</span>
-							{item.ipAddress && (
-								<span className="font-sans text-[11px] text-muted-foreground">
-									{item.ipAddress}
-								</span>
-							)}
-						</Link>
-					);
-				})}
-			</nav>
-		</div>
-	);
-};
-
-const ConnectionDot = ({ serverId }: { serverId?: string }) => {
-	const { data: permissions } = api.user.getPermissions.useQuery();
-	const canCheck = !!serverId && !!permissions?.server.read;
-	const { isSuccess, isError } = api.server.checkConnection.useQuery(
-		{ serverId: serverId ?? "" },
-		{
-			enabled: canCheck,
-			retry: false,
-			staleTime: 60_000,
-			refetchOnWindowFocus: false,
-		},
-	);
-	const ok = !serverId || isSuccess;
-	const label = ok
-		? "Reachable"
-		: isError
-			? "Unreachable"
-			: canCheck
-				? "Checking"
-				: "Status unavailable";
-	return (
-		<span
-			role="img"
-			aria-label={label}
-			title={label}
-			className={cn(
-				"size-2 flex-none rounded-full",
-				ok
-					? "bg-green-600 dark:bg-green-500"
-					: isError
-						? "bg-destructive"
-						: "bg-muted-foreground/70",
+							<UsageBar percent={item.percent} />
+						</div>
+					</td>
+				))
 			)}
-		/>
+		</tr>
 	);
 };

@@ -174,7 +174,9 @@ export const DnsRecordPanel = ({
 	const proxied = form.watch("proxied");
 	const canProxy =
 		provider?.providerType === "cloudflare" && PROXIABLE_TYPES.includes(type);
-	const supportsMultipleValues = provider?.providerType === "route53";
+	const supportsMultipleValues =
+		provider?.providerType === "route53" ||
+		provider?.providerType === "hetzner";
 	const usesAutomaticTtl = canProxy && proxied;
 
 	const onSubmit = async (data: DnsRecordForm) => {
@@ -209,7 +211,7 @@ export const DnsRecordPanel = ({
 					<span className="text-xs text-muted-foreground">{zoneName}</span>
 				</div>
 				<Button
-					variant="ghost"
+					variant="outline"
 					size="icon-sm"
 					onClick={onClose}
 					aria-label="Close panel"
